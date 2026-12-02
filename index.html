@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#14161f">
+<meta name="description" content="カードを 5×5 に並べて、縦と横でポーカーの役をそろえるパズル。全国ランキングで競おう。">
+<title>RANK UP</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script>try { const a = JSON.parse(localStorage.getItem('rankup_save') || '{}').appearance; if (a === 'light' || a === 'dark') document.documentElement.dataset.theme = a; } catch (e) { }</script>
+<style>
+:root {
+  --bg: #eef0f6; --panel: #ffffff; --text: #1c1f2b; --muted: #6a7088; --line: #d5d9e6;
+  --accent: #d4a017; --accent-text: #1c1f2b; --cell: #dfe3ee; --cell-hover: #cfd5e6;
+  --card: #ffffff; --card-line: #c9cede; --hl: #2f6fe0;
+  --s0: #1c1f2b; --s1: #d02a3a; --s2: #1f6fd6; --s3: #17914a;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #14161f; --panel: #1e2130; --text: #eef0f8; --muted: #9aa1bb; --line: #33384d;
+  --accent: #f0c040; --accent-text: #14161f; --cell: #262a3b; --cell-hover: #31364b;
+  --card: #f7f7fb; --card-line: #3a3f55; --hl: #6aa0ff;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161f; --panel: #1e2130; --text: #eef0f8; --muted: #9aa1bb; --line: #33384d;
+    --accent: #f0c040; --accent-text: #14161f; --cell: #262a3b; --cell-hover: #31364b;
+    --card: #f7f7fb; --card-line: #3a3f55; --hl: #6aa0ff;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Meiryo", sans-serif;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; touch-action: manipulation; cursor: pointer; }
+.ic { width: 1.2em; height: 1.2em; vertical-align: -0.25em; }
+
+#app {
+  height: 100vh; height: 100dvh; display: flex; flex-direction: column; align-items: center;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  gap: 8px; overflow: hidden;
+}
+header { width: 100%; max-width: 480px; display: flex; align-items: center; justify-content: space-between; }
+header h1 { margin: 0; font-size: 22px; letter-spacing: .14em; font-weight: 800; }
+header h1 span { color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+.tools { display: flex; gap: 4px; }
+.icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border: none; border-radius: 10px; background: none; }
+.icon-btn:hover { background: var(--cell); }
+
+.scorebar { width: 100%; max-width: 480px; display: flex; gap: 8px; }
+.stat { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; display: flex; align-items: baseline; justify-content: space-between; }
+.stat .k { font-size: 12px; color: var(--muted); }
+.stat .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+
+/* 盤面: 5×5 のマス＋右に横の列の役、下に縦の列の役 */
+.board {
+  width: min(100%, 440px, calc((100dvh - 330px) / 1.16));
+  display: grid; grid-template-columns: repeat(5, 1fr) 0.95fr; gap: 4px;
+}
+.cell {
+  aspect-ratio: 4 / 5; border-radius: 8px; background: var(--cell); border: none; padding: 0; position: relative;
+  container-type: inline-size;
+}
+.cell.empty:hover { background: var(--cell-hover); }
+.cell.empty::after { content: ""; position: absolute; inset: 30%; border: 2px dashed var(--line); border-radius: 6px; }
+.board.over .cell.empty::after { display: none; }
+.lbl { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.1; border-radius: 8px; container-type: inline-size; }
+.lbl .hn { font-size: clamp(8px, 19cqw, 13px); white-space: nowrap; }
+.lbl .hp { font-size: clamp(11px, 30cqw, 20px); font-weight: 800; font-variant-numeric: tabular-nums; }
+.lbl.part { color: var(--muted); }
+.lbl.part .hp { font-weight: 600; }
+.lbl.done { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.lbl.done.zero { background: none; color: var(--muted); }
+.lbl.col { aspect-ratio: 4 / 2.6; }
+.lbl.flash { animation: flash .7s ease-out; }
+@keyframes flash { 0% { transform: scale(1.35); background: var(--accent); color: var(--accent-text); } 100% { transform: scale(1); } }
+
+/* カード */
+.card {
+  position: absolute; inset: 0; background: var(--card); border: 1px solid var(--card-line); border-radius: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2%;
+  box-shadow: 0 1px 2px rgba(0,0,0,.18);
+}
+.card .r { font-size: 40cqw; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+.card .s { width: 34cqw; height: 34cqw; }
+.card.pop { animation: pop .22s ease-out; }
+@keyframes pop { 0% { transform: scale(.6); opacity: .4; } 100% { transform: scale(1); opacity: 1; } }
+.suit0 { color: var(--s0); } .suit1 { color: var(--s1); } .suit2 { color: var(--s2); } .suit3 { color: var(--s3); }
+
+/* 手元: キープ・今のカード・次 */
+.hand { width: min(100%, 440px); display: grid; grid-template-columns: 1fr 1.25fr 1.4fr; gap: 10px; align-items: end; }
+.slot { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.slot .k { font-size: 12px; color: var(--muted); }
+.slot-card { width: 100%; max-width: 76px; aspect-ratio: 4 / 5; position: relative; container-type: inline-size; border-radius: 8px; }
+.keep-btn { border: 2px dashed var(--line); background: none; padding: 0; }
+.keep-btn:hover { background: var(--cell); }
+.keep-btn:disabled { cursor: default; opacity: .5; }
+.now .slot-card { max-width: 92px; }
+.now .card { border: 3px solid var(--hl); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hl) 25%, transparent); }
+.nexts { display: flex; gap: 6px; width: 100%; justify-content: center; }
+.nexts .slot-card { max-width: 56px; opacity: .85; }
+.hint { font-size: 12px; color: var(--muted); text-align: center; min-height: 1.2em; }
+
+footer { font-size: 12px; color: var(--muted); }
+footer .ver { background: none; border: none; color: inherit; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+
+/* ダイアログ */
+dialog.dlg { width: min(92vw, 420px); max-height: 86dvh; border: none; border-radius: 16px; padding: 0; background: var(--panel); color: var(--text); box-shadow: 0 10px 40px rgba(0,0,0,.4); }
+dialog.dlg::backdrop { background: rgba(0,0,0,.5); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 8px 18px; border-bottom: 1px solid var(--line); }
+.dlg-head h2 { margin: 0; font-size: 17px; }
+.dlg-body { padding: 12px 18px 18px; overflow-y: auto; max-height: calc(86dvh - 60px); font-size: 14px; line-height: 1.7; }
+.dlg-body p { margin: 0 0 10px; }
+table.pts { width: 100%; border-collapse: collapse; margin: 6px 0 4px; }
+table.pts td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+table.pts td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.big-score { text-align: center; font-size: 48px; font-weight: 800; line-height: 1.1; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.badge { display: block; width: fit-content; margin: 0 auto 8px; padding: 2px 12px; border-radius: 99px; background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 13px; }
+.sub { text-align: center; color: var(--muted); margin-bottom: 8px; }
+.primary { display: block; width: 100%; margin-top: 14px; padding: 12px; border: none; border-radius: 12px; background: var(--accent); color: var(--accent-text); font-weight: 800; font-size: 16px; }
+.secondary { display: block; width: 100%; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: none; }
+
+/* スマホ横向き: 盤面を左、手元を右に */
+@media (max-height: 520px) and (orientation: landscape) {
+  #app { gap: 4px; }
+  .scorebar { display: none; }
+  main { flex-direction: row; gap: 16px; }
+  .board { width: min(60vw, calc((100dvh - 80px) / 1.16)); }
+  .hand { width: 240px; grid-template-columns: 1fr 1fr; }
+  .hand .nexts-wrap { grid-column: 1 / -1; }
+}
+@media (max-height: 700px) and (orientation: portrait) {
+  .now .slot-card { max-width: 72px; } .keep-btn.slot-card, .slot-card#keep { max-width: 60px; } .nexts .slot-card { max-width: 46px; }
+  .board { width: min(100%, 440px, calc((100dvh - 290px) / 1.16)); }
+}
+@media (max-width: 380px) { header h1 { font-size: 19px; } .stat .v { font-size: 19px; } }
+@media (prefers-reduced-motion: reduce) { .card.pop, .lbl.flash { animation: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>RANK <span>UP</span></h1>
+    <div class="tools">
+      <button class="icon-btn" id="btn-help" aria-label="遊び方"><span data-icon="help"></span></button>
+      <button class="icon-btn" id="btn-theme" aria-label="明るさ"><span data-icon="auto"></span></button>
+      <button class="icon-btn" id="btn-restart" aria-label="最初からやり直す"><span data-icon="restart"></span></button>
+    </div>
+  </header>
+  <div class="scorebar">
+    <div class="stat"><span class="k">得点</span><span class="v" id="score">0</span></div>
+    <div class="stat"><span class="k">自己ベスト</span><span class="v" id="best">0</span></div>
+  </div>
+  <main>
+    <div class="board" id="board"></div>
+    <div class="hand">
+      <div class="slot">
+        <button class="slot-card keep-btn" id="keep" aria-label="キープ"></button>
+        <span class="k">キープ</span>
+      </div>
+      <div class="slot now">
+        <div class="slot-card" id="now"></div>
+        <span class="k">置くカード</span>
+      </div>
+      <div class="slot nexts-wrap">
+        <div class="nexts"><div class="slot-card" id="next0"></div><div class="slot-card" id="next1"></div></div>
+        <span class="k">次</span>
+      </div>
+    </div>
+    <div class="hint" id="hint"></div>
+  </main>
+  <footer><button class="ver" id="ver">v0.1</button></footer>
+</div>
+
+<dialog class="dlg" id="dlg-help">
+  <div class="dlg-head"><h2>遊び方</h2><button class="icon-btn" data-close aria-label="閉じる"><span data-icon="close"></span></button></div>
+  <div class="dlg-body">
+    <p>カードを 1 枚ずつ、5×5 のマスの好きな所に置きます。25 マスが埋まったら終わりです。</p>
+    <p>縦 5 列と横 5 列のそれぞれで、ポーカーの役ができると点になります。10 列の合計が得点です。</p>
+    <p>キープの枠を押すと、置くカードを 1 枚だけ取っておけます。取っておいたカードとは、いつでも入れ替えられます。</p>
+    <table class="pts" id="pts-table"></table>
+  </div>
+</dialog>
+
+<dialog class="dlg" id="dlg-result">
+  <div class="dlg-head"><h2>結果</h2><button class="icon-btn" data-close aria-label="閉じる"><span data-icon="close"></span></button></div>
+  <div class="dlg-body">
+    <div class="big-score" id="r-score">0</div>
+    <span class="badge" id="r-badge" hidden>自己ベスト更新</span>
+    <div class="sub" id="r-sub"></div>
+    <table class="pts" id="r-table"></table>
+    <button class="primary" id="r-again" autofocus>もう一度</button>
+    <button class="secondary" data-close>盤面を見る</button>
+  </div>
+</dialog>
+
+<dialog class="dlg" id="dlg-restart">
+  <div class="dlg-head"><h2>最初からやり直す</h2><button class="icon-btn" data-close aria-label="閉じる"><span data-icon="close"></span></button></div>
+  <div class="dlg-body">
+    <p>今のゲームをやめて、新しく始めます。今のゲームの得点は記録されません。</p>
+    <button class="primary" id="restart-ok" autofocus>やり直す</button>
+    <button class="secondary" data-close>続ける</button>
+  </div>
+</dialog>
+
+<script src="version-history.js?v=0.1"></script>
+<script>
+'use strict';
+const APP_VERSION = '0.1';
+const SAVE_KEY = 'rankup_save';
+const SAVE_VERSION = 1;
+const DIALOG_GUARD_MS = window.__rankupGuardMs ?? 400;
+
+// ---------- アイコン ----------
+const ICON_PATHS = {
+  help: '<circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4"/><path d="M12 17.6h.01"/>',
+  restart: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v5h5"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+};
+function icon(name) {
+  return `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
+}
+function fillIcons(root = document) { root.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); }); }
+
+// スート（塗りつぶしの SVG）。0:スペード 1:ハート 2:ダイヤ 3:クラブ
+const SUIT_PATHS = [
+  'M12 2C9 5.5 3 9.6 3 14c0 2.8 2.2 4.7 4.6 4.7 1.5 0 2.7-.7 3.4-1.8L10 22h4l-1-5.1c.7 1.1 1.9 1.8 3.4 1.8 2.4 0 4.6-1.9 4.6-4.7C21 9.6 15 5.5 12 2z',
+  'M12 21C10 19.6 2.5 14.6 2.5 8.8 2.5 5.9 4.8 3.8 7.4 3.8c2 0 3.6 1.1 4.6 2.8 1-1.7 2.6-2.8 4.6-2.8 2.6 0 4.9 2.1 4.9 5 0 5.8-7.5 10.8-9.5 12.2z',
+  'M12 1.8l7.6 10.2L12 22.2 4.4 12z',
+  'M12 2.3a4.4 4.4 0 0 0-3.8 6.6 4.4 4.4 0 1 0 2.6 7.4L10 22h4l-.8-5.7a4.4 4.4 0 1 0 2.6-7.4A4.4 4.4 0 0 0 12 2.3z',
+];
+const SUIT_NAMES = ['スペード', 'ハート', 'ダイヤ', 'クラブ'];
+const RANK_TEXT = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+const rankOf = (c) => c % 13 + 2;        // 2..14（14 が A）
+const suitOf = (c) => Math.floor(c / 13); // 0..3
+const rankText = (r) => RANK_TEXT[r] || String(r);
+
+function cardHTML(c, pop) {
+  const s = suitOf(c);
+  return `<div class="card suit${s}${pop ? ' pop' : ''}" aria-label="${SUIT_NAMES[s]}の${rankText(rankOf(c))}">`
+    + `<span class="r">${rankText(rankOf(c))}</span>`
+    + `<svg class="s" viewBox="0 0 24 24" aria-hidden="true"><path d="${SUIT_PATHS[s]}" fill="currentColor"/></svg></div>`;
+}
+
+// ---------- 役と点数 ----------
+const HANDS = {
+  royal:    { name: 'ロイヤルストレートフラッシュ', short: 'ロイヤル', pts: 100 },
+  sflush:   { name: 'ストレートフラッシュ', short: 'Sフラ', pts: 75 },
+  quads:    { name: 'フォーカード', short: '4カード', pts: 50 },
+  full:     { name: 'フルハウス', short: 'フルハウス', pts: 25 },
+  flush:    { name: 'フラッシュ', short: 'フラッシュ', pts: 20 },
+  straight: { name: 'ストレート', short: 'ストレート', pts: 15 },
+  trips:    { name: 'スリーカード', short: '3カード', pts: 10 },
+  twopair:  { name: 'ツーペア', short: '2ペア', pts: 5 },
+  pair:     { name: 'ワンペア', short: '1ペア', pts: 2 },
+  none:     { name: '役なし', short: '役なし', pts: 0 },
+};
+const HAND_ORDER = ['royal', 'sflush', 'quads', 'full', 'flush', 'straight', 'trips', 'twopair', 'pair'];
+
+// 5 枚未満でも、そこまでにできている役（ペア系）を返す
+function evaluate(cards) {
+  const counts = {};
+  cards.forEach(c => { const r = rankOf(c); counts[r] = (counts[r] || 0) + 1; });
+  const groups = Object.values(counts).sort((a, b) => b - a);
+  if (cards.length === 5) {
+    const flush = cards.every(c => suitOf(c) === suitOf(cards[0]));
+    const ranks = cards.map(rankOf).sort((a, b) => a - b);
+    const distinct = groups.length === 5;
+    const wheel = distinct && ranks.join() === '2,3,4,5,14';
+    const straight = distinct && (ranks[4] - ranks[0] === 4 || wheel);
+    if (straight && flush) return ranks[0] === 10 ? 'royal' : 'sflush';
+    if (groups[0] === 4) return 'quads';
+    if (groups[0] === 3 && groups[1] === 2) return 'full';
+    if (flush) return 'flush';
+    if (straight) return 'straight';
+  }
+  if (groups[0] === 4) return 'quads';
+  if (groups[0] === 3) return 'trips';
+  if (groups[0] === 2 && groups[1] === 2) return 'twopair';
+  if (groups[0] === 2) return 'pair';
+  return 'none';
+}
+
+// 10 列: 0..4 横の列（上から）、5..9 縦の列（左から）
+function lineCells(i) { return i < 5 ? [0, 1, 2, 3, 4].map(k => i * 5 + k) : [0, 1, 2, 3, 4].map(k => k * 5 + (i - 5)); }
+function lineState(board, i) {
+  const cards = lineCells(i).map(k => board[k]).filter(c => c !== null);
+  const hand = evaluate(cards);
+  return { hand, pts: HANDS[hand].pts, done: cards.length === 5, count: cards.length };
+}
+function totalScore(board) { let t = 0; for (let i = 0; i < 10; i++) { const l = lineState(board, i); if (l.done) t += l.pts; } return t; }
+
+// ---------- 山札（種から作るので、あとで同じ並びを作り直せる） ----------
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function makeDeck(seed) {
+  const rnd = mulberry32(seed);
+  const d = Array.from({ length: 52 }, (_, i) => i);
+  for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+  return d;
+}
+function newSeed() {
+  try { return crypto.getRandomValues(new Uint32Array(1))[0]; } catch (e) { return Math.floor(Math.random() * 4294967296); }
+}
+
+// ---------- ゲームの状態 ----------
+// 手の記録（moves）: マスの番号 0..24 か 'k'（キープ）。種と手の記録から盤面を作り直せる。
+function newGame(seed) {
+  const deck = makeDeck(seed);
+  return { seed, deck, board: Array(25).fill(null), current: deck[0], draw: 1, keep: null, moves: [], over: false };
+}
+function applyMove(g, m) {
+  if (g.over) return false;
+  if (m === 'k') {
+    if (g.keep === null) { g.keep = g.current; g.current = g.deck[g.draw++]; }
+    else { [g.keep, g.current] = [g.current, g.keep]; }
+  } else {
+    if (!Number.isInteger(m) || m < 0 || m > 24 || g.board[m] !== null) return false;
+    g.board[m] = g.current;
+    g.current = g.deck[g.draw++];
+    if (g.board.every(c => c !== null)) g.over = true;
+  }
+  g.moves.push(m);
+  return true;
+}
+function replay(seed, moves) {
+  const g = newGame(seed);
+  for (const m of moves) if (!applyMove(g, m)) break;
+  return g;
+}
+
+// ---------- セーブ ----------
+const DEFAULT_SAVE = { saveVersion: SAVE_VERSION, appearance: 'auto', best: 0, plays: 0, history: [], seenHelp: false, game: null };
+let save;
+let game;
+let resetting = false;
+
+function loadSave() {
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE_KEY); } catch (e) { console.error(e); }
+  save = structuredClone(DEFAULT_SAVE);
+  if (!raw) return;
+  try {
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') throw new Error('invalid save');
+    Object.keys(DEFAULT_SAVE).forEach(k => { if (p[k] !== undefined) save[k] = p[k]; });
+  } catch (e) {
+    try { localStorage.setItem(SAVE_KEY + '_corrupted', raw); } catch (_) { }
+    return;
+  }
+  if (!['auto', 'light', 'dark'].includes(save.appearance)) save.appearance = 'auto';
+  save.best = Number(save.best) || 0;
+  save.plays = Number(save.plays) || 0;
+  if (!Array.isArray(save.history)) save.history = [];
+  save.saveVersion = SAVE_VERSION;
+}
+function writeSave() {
+  if (resetting) return;
+  save.game = game && !game.over ? { seed: game.seed, moves: game.moves } : null;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { console.error(e); }
+}
+window.addEventListener('beforeunload', writeSave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) writeSave(); });
+
+// ---------- 画面 ----------
+const $ = (id) => document.getElementById(id);
+const boardEl = $('board');
+let cellEls = [];
+let lblEls = [];
+let prevDone = Array(10).fill(false);
+
+function buildBoard() {
+  boardEl.innerHTML = '';
+  cellEls = []; lblEls = Array(10);
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      const i = r * 5 + c;
+      const b = document.createElement('button');
+      b.className = 'cell empty';
+      b.dataset.i = i;
+      b.setAttribute('aria-label', `${r + 1} 行 ${c + 1} 列`);
+      boardEl.appendChild(b); cellEls.push(b);
+    }
+    const l = document.createElement('div'); l.className = 'lbl'; boardEl.appendChild(l); lblEls[r] = l;
+  }
+  for (let c = 0; c < 5; c++) { const l = document.createElement('div'); l.className = 'lbl col'; boardEl.appendChild(l); lblEls[5 + c] = l; }
+  boardEl.appendChild(document.createElement('div'));
+}
+
+function renderLabels(flash) {
+  for (let i = 0; i < 10; i++) {
+    const l = lineState(game.board, i);
+    const el = lblEls[i];
+    el.className = 'lbl' + (i >= 5 ? ' col' : '');
+    if (l.count === 0) { el.innerHTML = ''; continue; }
+    if (l.done) el.classList.add('done'); else el.classList.add('part');
+    if (l.done && l.pts === 0) el.classList.add('zero');
+    el.innerHTML = l.hand === 'none'
+      ? (l.done ? '<span class="hn">役なし</span><span class="hp">0</span>' : '')
+      : `<span class="hn">${HANDS[l.hand].short}</span><span class="hp">${l.pts}</span>`;
+    if (flash && l.done && !prevDone[i] && l.pts > 0) { void el.offsetWidth; el.classList.add('flash'); }
+    prevDone[i] = l.done;
+  }
+}
+
+function render(placed = -1) {
+  game.board.forEach((c, i) => {
+    const el = cellEls[i];
+    if (c === null) { el.className = 'cell empty'; el.innerHTML = ''; el.disabled = game.over; }
+    else if (!el.firstChild || i === placed) { el.className = 'cell'; el.innerHTML = cardHTML(c, i === placed); el.disabled = true; }
+  });
+  boardEl.classList.toggle('over', game.over);
+  renderLabels(placed >= 0);
+  $('now').innerHTML = game.over ? '' : cardHTML(game.current);
+  $('keep').innerHTML = game.keep === null ? '' : cardHTML(game.keep);
+  $('keep').disabled = game.over;
+  $('next0').innerHTML = game.over || game.deck[game.draw] === undefined ? '' : cardHTML(game.deck[game.draw]);
+  $('next1').innerHTML = game.over || game.deck[game.draw + 1] === undefined ? '' : cardHTML(game.deck[game.draw + 1]);
+  $('score').textContent = totalScore(game.board);
+  $('best').textContent = save.best;
+  const left = game.board.filter(c => c === null).length;
+  $('hint').textContent = game.over ? '終わりました。右上のボタンから新しく始められます' : `残り ${left} マス`;
+}
+
+function startNewGame() {
+  game = newGame(newSeed());
+  prevDone = Array(10).fill(false);
+  buildBoard();
+  render();
+  writeSave();
+}
+
+function place(i) {
+  if (!applyMove(game, i)) return;
+  render(i);
+  if (game.over) finishGame(); else writeSave();
+}
+function toggleKeep() {
+  if (!applyMove(game, 'k')) return;
+  render();
+  writeSave();
+}
+
+function finishGame() {
+  const score = totalScore(game.board);
+  const isBest = score > save.best;
+  save.plays += 1;
+  if (isBest) save.best = score;
+  save.history.unshift({ score, date: new Date().toISOString(), seed: game.seed, moves: game.moves });
+  save.history = save.history.slice(0, 20);
+  writeSave();
+  $('best').textContent = save.best;
+
+  $('r-score').textContent = score;
+  $('r-badge').hidden = !isBest;
+  $('r-sub').textContent = `自己ベスト ${save.best}　遊んだ回数 ${save.plays}`;
+  const lines = [];
+  for (let i = 0; i < 10; i++) lines.push(lineState(game.board, i));
+  const tally = {};
+  lines.forEach(l => { if (l.pts > 0) tally[l.hand] = (tally[l.hand] || 0) + 1; });
+  const rows = HAND_ORDER.filter(h => tally[h]).map(h => `<tr><td>${HANDS[h].name}</td><td>${tally[h]} 列</td><td>${HANDS[h].pts * tally[h]}</td></tr>`);
+  $('r-table').innerHTML = rows.length ? rows.join('') : '<tr><td>役はできませんでした</td><td></td></tr>';
+  setTimeout(() => openDialog($('dlg-result')), 700);
+}
+
+// ---------- ダイアログ（開いた直後のタップは受け付けない） ----------
+let dialogOpenedAt = 0;
+function openDialog(d) { dialogOpenedAt = performance.now(); d.showModal(); }
+document.querySelectorAll('dialog.dlg').forEach(d => {
+  const guard = (e) => { if (performance.now() - dialogOpenedAt < DIALOG_GUARD_MS) { e.preventDefault(); e.stopPropagation(); } };
+  ['pointerdown', 'pointerup', 'click'].forEach(t => d.addEventListener(t, guard, true));
+  d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+});
+
+// ---------- 明るさ ----------
+const THEME_ORDER = ['auto', 'light', 'dark'];
+const THEME_ICON = { auto: 'auto', light: 'sun', dark: 'moon' };
+const THEME_LABEL = { auto: '明るさ: 端末に合わせる', light: '明るさ: ライト', dark: '明るさ: ダーク' };
+function applyTheme() {
+  const a = save.appearance;
+  if (a === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = a;
+  const btn = $('btn-theme');
+  btn.innerHTML = icon(THEME_ICON[a]);
+  btn.setAttribute('aria-label', THEME_LABEL[a]);
+  btn.title = THEME_LABEL[a];
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).getPropertyValue('--bg').trim();
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+// ---------- 入力 ----------
+boardEl.addEventListener('click', (e) => {
+  const b = e.target.closest('.cell');
+  if (b && !b.disabled) place(Number(b.dataset.i));
+});
+boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
+$('keep').addEventListener('click', toggleKeep);
+$('btn-help').addEventListener('click', () => openDialog($('dlg-help')));
+$('btn-theme').addEventListener('click', () => {
+  save.appearance = THEME_ORDER[(THEME_ORDER.indexOf(save.appearance) + 1) % 3];
+  applyTheme(); writeSave();
+});
+$('btn-restart').addEventListener('click', () => {
+  if (game.over || game.moves.length === 0) { startNewGame(); return; }
+  openDialog($('dlg-restart'));
+});
+$('restart-ok').addEventListener('click', () => { $('dlg-restart').close(); startNewGame(); });
+$('r-again').addEventListener('click', () => { $('dlg-result').close(); startNewGame(); });
+
+// ---------- 起動 ----------
+fillIcons();
+$('pts-table').innerHTML = HAND_ORDER.map(h => `<tr><td>${HANDS[h].name}</td><td>${HANDS[h].pts}</td></tr>`).join('');
+$('ver').textContent = 'v' + APP_VERSION;
+if (window.VersionHistory) VersionHistory.attach($('ver'), 'version.json');
+loadSave();
+applyTheme();
+if (save.game && Number.isInteger(save.game.seed) && Array.isArray(save.game.moves)) {
+  game = replay(save.game.seed, save.game.moves);
+  if (game.over) game = newGame(newSeed());
+} else {
+  game = newGame(newSeed());
+}
+buildBoard();
+render();
+if (!save.seenHelp) { save.seenHelp = true; writeSave(); openDialog($('dlg-help')); }
+</script>
+</body>
+</html>
