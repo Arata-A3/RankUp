@@ -30,10 +30,11 @@
 - `index.html`: ゲーム本体（HTML・CSS・JS を 1 つにまとめている）。
 - `version.json`: 版と変更の記録。`index.html` の `APP_VERSION` と `?v=` をそろえる。
 - `version-history.js`: 画面下の版を押したときに変更の一覧を開く部品。
-- `icon.svg`: ファビコン。
+- `icon.svg`: ファビコン。`apple-touch-icon.png`・`og-image.png`・`icon-*.png` はここから書き出したもの（アイコンは仮）。
+- `manifest.webmanifest`・`sw.js`: ホーム画面への追加とオフライン用。保存の名前は `rankup-` で始める。
 
 ## 今の状態（v0.1 試作）
 
 - 遊べるところまで。ランキング（Firebase・Google ログイン）はまだ付けていない。
 - 山札は種（seed）から作り、手の記録（moves）と一緒に保存している。あとでサーバー側で同じ盤面を作り直し、送られた得点が正しいか確かめるのに使う。
-- PWA（ホーム画面に追加）と apple-touch-icon・OGP 画像はまだ。
+- 公開先: https://arata-a3.github.io/RankUp/
